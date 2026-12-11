@@ -1,0 +1,64 @@
+{
+  "process_whitelist": [
+    "explorer.exe",
+    "svchost.exe",
+    "lsass.exe",
+    "services.exe",
+    "winlogon.exe",
+    "csrss.exe",
+    "smss.exe",
+    "wininit.exe",
+    "chrome.exe",
+    "msedge.exe",
+    "outlook.exe",
+    "teams.exe",
+    "code.exe"
+  ],
+
+  "process_blacklist": [
+    "mimikatz.exe",
+    "procdump.exe",
+    "psexec.exe",
+    "nc.exe",
+    "ncat.exe",
+    "netcat.exe"
+  ],
+
+  "suspicious_parent_child": [
+    { "parent": "winword.exe",     "child": "cmd.exe",        "severity": "high", "reason": "Office app spawning shell - possible macro exploit" },
+    { "parent": "winword.exe",     "child": "powershell.exe", "severity": "high", "reason": "Office app spawning PowerShell - possible macro exploit" },
+    { "parent": "excel.exe",       "child": "cmd.exe",        "severity": "high", "reason": "Office app spawning shell - possible macro exploit" },
+    { "parent": "excel.exe",       "child": "powershell.exe", "severity": "high", "reason": "Office app spawning PowerShell - possible macro exploit" },
+    { "parent": "outlook.exe",     "child": "cmd.exe",        "severity": "high", "reason": "Mail client spawning shell - possible malicious attachment" },
+    { "parent": "outlook.exe",     "child": "powershell.exe", "severity": "high", "reason": "Mail client spawning PowerShell - possible malicious attachment" },
+    { "parent": "chrome.exe",      "child": "cmd.exe",        "severity": "medium", "reason": "Browser spawning shell - possible drive-by exploit" },
+    { "parent": "msedge.exe",      "child": "powershell.exe", "severity": "medium", "reason": "Browser spawning PowerShell - possible drive-by exploit" },
+    { "parent": "svchost.exe",     "child": "cmd.exe",        "severity": "critical", "reason": "Service host spawning shell - possible service exploitation" },
+    { "parent": "explorer.exe",    "child": "powershell.exe", "severity": "low", "reason": "User-initiated PowerShell - verify intent" },
+    { "parent": "wscript.exe",     "child": "cmd.exe",        "severity": "high", "reason": "Script host spawning shell - possible malicious script" },
+    { "parent": "mshta.exe",       "child": "powershell.exe", "severity": "critical", "reason": "mshta.exe executing PowerShell - common living-off-the-land technique" }
+  ],
+
+  "suspicious_path_patterns": [
+    "\\\\Temp\\\\",
+    "\\\\AppData\\\\Local\\\\Temp\\\\",
+    "\\\\Downloads\\\\",
+    "\\\\Users\\\\Public\\\\",
+    "\\\\ProgramData\\\\(?!Microsoft)",
+    "\\\\Recycle"
+  ],
+
+  "suspicious_service_path_patterns": [
+    "\\\\Temp\\\\",
+    "\\\\AppData\\\\",
+    "\\\\Downloads\\\\",
+    "\\\\Users\\\\Public\\\\"
+  ],
+
+  "severity_weights": {
+    "low": 1,
+    "medium": 3,
+    "high": 7,
+    "critical": 10
+  }
+}

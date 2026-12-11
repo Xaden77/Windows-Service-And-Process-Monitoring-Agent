@@ -1,0 +1,6 @@
+psutil>=5.9.0
+
+# Windows-only (required for service_auditor.py on real Windows targets;
+# service_auditor.py falls back to demo data if these aren't installed/available)
+wmi>=1.5.1; sys_platform == 'win32'
+pywin32>=306; sys_platform == 'win32'
