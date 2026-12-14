@@ -1,0 +1,59 @@
+# ---------------------------------------------------------------
+# Python bytecode / caches
+# ---------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyd
+*.so
+
+# Test / tooling caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+
+# ---------------------------------------------------------------
+# Virtual environments
+# ---------------------------------------------------------------
+venv/
+.venv/
+env/
+ENV/
+
+# ---------------------------------------------------------------
+# Agent output: reports and logs
+# ---------------------------------------------------------------
+logs/
+*.log
+scan_*.json
+scan_*.csv
+report_*.html
+
+# Machine-specific service baseline (created on first run).
+# The demo baseline (config/service_baseline_demo.json) is still committed.
+config/service_baseline.json
+config/*.tmp
+/config/service_baseline.json
+# ---------------------------------------------------------------
+# Editor / OS clutter
+# ---------------------------------------------------------------
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# Telemetry hooks added by an IDE extension (not part of the project)
+.github/modernize/
+
+# Build / packaging artifacts
+build/
+dist/
+*.egg-info/
+*.zip
