@@ -1,8 +1,0 @@
-{
-  "known_services": [
-    "spooler",
-    "tempupdater",
-    "unknownsvcxyz",
-    "wuauserv"
-  ]
-}
