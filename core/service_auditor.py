@@ -14,18 +14,26 @@ Enumerates Windows services and audits them.
 BASELINE: it is only (re)written on first run or when explicitly requested
 (--init-baseline / --update-baseline). It is NOT overwritten by ordinary scans,
 so a malicious service keeps being reported until an analyst accepts it.
+A baseline must carry a "source" tag ("windows" / "demo"); the old
+{"known_services": [...]} format is rejected so a stale file can never mark
+hundreds of real services as "new".
 
 Windows data sources: `wmi` if installed, otherwise PowerShell Get-CimInstance;
 `sc sdshow` for service permissions; `icacls` for file permissions.
-Non-Windows: demo data so the pipeline can be developed and tested.
+Permission collection runs in a thread pool and `icacls` results are cached
+per file/folder (most services share svchost.exe / System32), which cuts the
+number of spawned processes from ~3 per service to ~1 per service.
+Non-Windows (or demo=True): demo data so the pipeline can be developed and tested.
 """
 
 import datetime
 import json
+import ntpath
 import os
 import platform
 import re
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, asdict
 
 from core.paths import BASELINE_PATH, RULES_PATH
@@ -50,13 +58,39 @@ def _is_windows() -> bool:
     return platform.system().lower() == "windows"
 
 
-def source_name() -> str:
-    return "windows" if _is_windows() else "demo"
+def source_name(demo: bool = False) -> str:
+    return "demo" if demo or not _is_windows() else "windows"
 
 
 # ----------------------------------------------------------------- parsing helpers
 def extract_exe_path(image_path: str) -> str:
-    """Executable portion of a service ImagePath (handles quotes, spaces and arguments)."""
+    """
+    Executable portion of a service ImagePath (handles quotes, spaces, arguments,
+    the NT prefixes \\??\\ and \\SystemRoot\\, and %ENV% variables).
+    """
+    s = (image_path or "").strip()
+    if s.startswith('"'):
+        end = s.find('"', 1)
+        return _normalize_exe(s[1:end] if end > 0 else s[1:])
+    m = re.match(r"^(.*?\.(?:exe|sys|dll|bat|cmd))(?:\s|$)", s, re.IGNORECASE)
+    return _normalize_exe(m.group(1) if m else s.split(" ")[0])
+
+
+def _normalize_exe(p: str) -> str:
+    if p.startswith("\\??\\"):
+        p = p[4:]
+    low = p.lower()
+    if low.startswith("\\systemroot\\"):
+        p = "%SystemRoot%" + p[len("\\SystemRoot"):]
+    elif low.startswith("systemroot\\"):
+        p = "%SystemRoot%\\" + p[len("SystemRoot\\"):]
+    elif low.startswith("system32\\"):
+        p = "%SystemRoot%\\" + p
+    return ntpath.expandvars(p) if _is_windows() else p
+
+
+def _raw_exe_path(image_path: str) -> str:
+    """Executable portion without normalisation (used for the unquoted-path check)."""
     s = (image_path or "").strip()
     if s.startswith('"'):
         end = s.find('"', 1)
@@ -69,7 +103,7 @@ def is_unquoted_path_vulnerable(image_path: str) -> bool:
     s = (image_path or "").strip()
     if not s or s.startswith('"'):
         return False
-    return " " in extract_exe_path(s)
+    return " " in _raw_exe_path(s)
 
 
 _DANGEROUS_RIGHTS = {"DC", "WD", "WO", "GA", "GW", "SD"}        # change config, write DACL/owner, generic, delete
@@ -130,22 +164,30 @@ def _run(cmd: list[str], timeout: int = 30) -> str:
         return ""
 
 
-_ACL_CACHE: dict[tuple, tuple] = {}
+_ICACLS_CACHE: dict[str, str] = {}
+_SDDL_CACHE: dict[str, str] = {}
+
+
+def _icacls(target: str) -> str:
+    key = target.lower()
+    if key not in _ICACLS_CACHE:
+        _ICACLS_CACHE[key] = _run(["icacls", target])
+    return _ICACLS_CACHE[key]
 
 
 def _collect_security(svc: ServiceInfo):
-    key = (svc.name.lower(), svc.path)
-    if key not in _ACL_CACHE:
-        exe = extract_exe_path(svc.path)
-        folder = os.path.dirname(exe)
-        acl = _run(["icacls", exe]) if exe else ""
-        if folder:
-            acl += "\n" + _run(["icacls", folder])
-        _ACL_CACHE[key] = (_run(["sc.exe", "sdshow", svc.name]), acl)
-    svc.sddl, svc.binary_acl = _ACL_CACHE[key]
+    exe = extract_exe_path(svc.path)
+    folder = ntpath.dirname(exe)
+    acl = _icacls(exe) if exe else ""
+    if folder:
+        acl += "\n" + _icacls(folder)
+    name = svc.name.lower()
+    if name not in _SDDL_CACHE:
+        _SDDL_CACHE[name] = _run(["sc.exe", "sdshow", svc.name])
+    svc.sddl, svc.binary_acl = _SDDL_CACHE[name], acl
 
 
-def _enumerate_windows() -> list[ServiceInfo]:
+def _enumerate_windows(workers: int = 16) -> list[ServiceInfo]:
     services = []
     try:
         import wmi
@@ -163,9 +205,16 @@ def _enumerate_windows() -> list[ServiceInfo]:
                                             s.get("StartMode") or "", s.get("State") or "", s.get("StartName") or ""))
         except (ValueError, AttributeError):
             pass
-    for svc in services:
-        _collect_security(svc)
+    # Collect permissions in parallel: each call is an external process, so threads give a big speed-up.
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        list(pool.map(_collect_security, services))
     return services
+
+
+def clear_security_cache():
+    """Call before a fresh service audit in long-running watch mode so permission changes are noticed."""
+    _ICACLS_CACHE.clear()
+    _SDDL_CACHE.clear()
 
 
 _DEMO_SDDL_WEAK = "D:(A;;CCLCSWRPWPDTLOCRSDRCWDWO;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BU)"
@@ -174,46 +223,55 @@ _DEMO_ACL_WEAK = r"C:\Users\Public\svc.exe Everyone:(I)(F)" + "\n" + r"NT AUTHOR
 _DEMO_ACL_OK = r"C:\Windows\System32\spoolsv.exe NT AUTHORITY\SYSTEM:(I)(F)" + "\n" + r"BUILTIN\Users:(I)(RX)"
 
 
-def enumerate_services() -> list[ServiceInfo]:
-    if _is_windows():
-        return _enumerate_windows()
+def demo_services() -> list[ServiceInfo]:
+    """Simulated services used off-Windows or with --demo (each one demonstrates a detection)."""
     return [
         ServiceInfo("wuauserv", "Windows Update", r"C:\Windows\System32\svchost.exe -k netsvcs", "Auto", "Running", "LocalSystem", _DEMO_SDDL_OK, _DEMO_ACL_OK),
-        ServiceInfo("UnknownSvcXYZ", "System Helper", r"C:\Users\Public\svc.exe", "Auto", "Running", "LocalSystem", _DEMO_SDDL_WEAK, _DEMO_ACL_WEAK),
         ServiceInfo("Spooler", "Print Spooler", r"C:\Windows\System32\spoolsv.exe", "Auto", "Running", "LocalSystem", _DEMO_SDDL_OK, _DEMO_ACL_OK),
+        # new service, user-writable path, weak SDDL and weak file ACL
+        ServiceInfo("UnknownSvcXYZ", "System Helper", r"C:\Users\Public\svc.exe", "Auto", "Running", "LocalSystem", _DEMO_SDDL_WEAK, _DEMO_ACL_WEAK),
+        # new service running from Temp
         ServiceInfo("TempUpdater", "Update Helper", r"C:\Windows\Temp\update.exe", "Auto", "Running", "LocalSystem", _DEMO_SDDL_OK, _DEMO_ACL_OK),
+        # unquoted path + start mode changed (Manual -> Auto in baseline)
         ServiceInfo("VendorSync", "Vendor Sync", r"C:\Program Files\Vendor App\sync svc.exe", "Auto", "Running", "LocalSystem", _DEMO_SDDL_OK, _DEMO_ACL_OK),
+        # binary path changed since baseline
         ServiceInfo("WinDefendLite", "Defender Lite", r"C:\Windows\System32\wdlite.exe", "Auto", "Running", "LocalSystem", _DEMO_SDDL_OK, _DEMO_ACL_OK),
     ]
 
 
+def enumerate_services(demo: bool = False) -> list[ServiceInfo]:
+    if demo or not _is_windows():
+        return demo_services()
+    return _enumerate_windows()
+
+
 # ----------------------------------------------------------------- baseline
-def load_baseline(baseline_path=BASELINE_PATH) -> dict | None:
+def load_baseline(baseline_path=BASELINE_PATH, demo: bool = False) -> dict | None:
     """
-    Returns {name_lower: {path,start_mode,account}} or None when there is no usable baseline
-    (missing file, or the baseline was created on another source - e.g. the shipped demo baseline
-    when running on real Windows). Old format {"known_services": [...]} is still accepted.
+    Returns {name_lower: {path,start_mode,account}} or None when there is no usable baseline:
+    missing/corrupt file, legacy format without a "source" tag, or a baseline recorded on a
+    different source (e.g. a demo baseline when running on real Windows).
     """
     try:
         with open(baseline_path, "r", encoding="utf-8") as f:
             data = json.load(f)
-    except (FileNotFoundError, ValueError):
+    except (FileNotFoundError, ValueError, OSError):
         return None
-    if data.get("source") not in (None, source_name()):
+    if not isinstance(data, dict) or data.get("source") != source_name(demo):
         return None
-    if "services" in data:
-        return {k.lower(): v for k, v in data["services"].items()}
-    if "known_services" in data:
-        return {n.lower(): {} for n in data["known_services"]}
-    return None
+    services = data.get("services")
+    if not isinstance(services, dict):
+        return None
+    return {k.lower(): v for k, v in services.items()}
 
 
-def save_baseline(services: list[ServiceInfo], baseline_path=BASELINE_PATH):
+def save_baseline(services: list[ServiceInfo], baseline_path=BASELINE_PATH, demo: bool = False):
     data = {
-        "source": source_name(),
-        "created": datetime.datetime.now().isoformat(),
+        "source": source_name(demo),
+        "created": datetime.datetime.now().isoformat(timespec="seconds"),
         "services": {s.name.lower(): {"path": s.path, "start_mode": s.start_mode, "account": s.account} for s in services},
     }
+    os.makedirs(os.path.dirname(str(baseline_path)) or ".", exist_ok=True)
     tmp = f"{baseline_path}.tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2)
@@ -273,7 +331,8 @@ def audit_services(services: list[ServiceInfo], rules: dict, baseline: dict | No
 
 
 if __name__ == "__main__":
-    rules = json.load(open(RULES_PATH))
+    with open(RULES_PATH, encoding="utf-8") as fh:
+        rules = json.load(fh)
     services = enumerate_services()
     baseline = load_baseline()
     results = audit_services(services, rules, baseline)

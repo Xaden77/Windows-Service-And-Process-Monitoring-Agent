@@ -102,8 +102,11 @@ def classify_processes(processes: list[ProcessInfo], rules: dict) -> list[dict]:
         if not flagged and name not in whitelist:
             in_trusted = bool(p.exe_path) and any(t.search(p.exe_path) for t in trusted)
             if not in_trusted:
-                findings.append(_finding(p, "unrecognized_process", "low",
-                                         "Process not on whitelist and not in a trusted install location - review"))
+                reason = ("Process not on whitelist and not in a trusted install location - review"
+                          if p.exe_path else
+                          "Process not on whitelist and its executable path could not be read "
+                          "(run as Administrator for full visibility) - review")
+                findings.append(_finding(p, "unrecognized_process", "low", reason))
     return findings
 
 
@@ -111,7 +114,8 @@ if __name__ == "__main__":
     import json
     from core.paths import RULES_PATH
     from core.process_scanner import scan_processes
-    rules = json.load(open(RULES_PATH))
+    with open(RULES_PATH, encoding="utf-8") as fh:
+        rules = json.load(fh)
     procs = scan_processes(check_signatures=False)
     results = classify_processes(procs, rules)
     print(f"Classified {len(procs)} processes, {len(results)} findings.\n")

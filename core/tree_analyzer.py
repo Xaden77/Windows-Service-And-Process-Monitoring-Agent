@@ -13,10 +13,10 @@ real parent (Windows recycles PIDs), so it is treated as exited.
 """
 
 import json
+import re
 
 from core.paths import RULES_PATH
 from core.process_scanner import ProcessInfo
-import re
 
 MAX_DEPTH = 50
 
@@ -83,7 +83,13 @@ def analyze_tree(processes: list[ProcessInfo], rules: dict) -> list[dict]:
     findings = []
 
     pair_rules = {(r["parent"].lower(), r["child"].lower()): r for r in rules.get("suspicious_parent_child", [])}
-    ancestry_rules = rules.get("suspicious_ancestry", [])
+    # Pre-compute lowercase sets once instead of rebuilding them for every process.
+    ancestry_rules = [
+        {**r,
+         "_anc": [a.lower() for a in r.get("ancestors", [])],
+         "_desc": {d.lower() for d in r.get("descendants", [])}}
+        for r in rules.get("suspicious_ancestry", [])
+    ]
     no_children = {n.lower() for n in rules.get("never_spawn_children", [])}
     expected = {k.lower(): {x.lower() for x in v} for k, v in rules.get("expected_parents", {}).items()}
     orphan_watch = {n.lower() for n in rules.get("orphan_watch_names", [])}
@@ -97,7 +103,7 @@ def analyze_tree(processes: list[ProcessInfo], rules: dict) -> list[dict]:
 
         if parent:
             # 1. direct pair
-            rule = pair_rules.get((parent.name, p.name))
+            rule = pair_rules.get((parent.name.lower(), p.name.lower()))
             if rule:
                 fired_pair = True
                 findings.append(_base(p, "suspicious_parent_child", rule["severity"], rule["reason"], chain=chain))
@@ -123,11 +129,10 @@ def analyze_tree(processes: list[ProcessInfo], rules: dict) -> list[dict]:
 
         # 5. multi-hop ancestry (skip if the direct-pair rule already reported this process)
         if not fired_pair:
-            names = {a.name: a for a in anc}
+            names = {a.name for a in anc}
             for r in ancestry_rules:
-                if p.name in {d.lower() for d in r["descendants"]}:
-                    hit = next((names[a.lower()] for a in r["ancestors"] if a.lower() in names), None)
-                    if hit:
+                if p.name in r["_desc"]:
+                    if any(a in names for a in r["_anc"]):
                         findings.append(_base(p, "suspicious_ancestry", r["severity"], r["reason"], chain=chain))
                         break
     return findings

@@ -1,0 +1,26 @@
+{
+  "source": "demo",
+  "created": "2026-12-01T09:00:00",
+  "services": {
+    "wuauserv": {
+      "path": "C:\\Windows\\System32\\svchost.exe -k netsvcs",
+      "start_mode": "Auto",
+      "account": "LocalSystem"
+    },
+    "spooler": {
+      "path": "C:\\Windows\\System32\\spoolsv.exe",
+      "start_mode": "Auto",
+      "account": "LocalSystem"
+    },
+    "vendorsync": {
+      "path": "C:\\Program Files\\Vendor App\\sync svc.exe",
+      "start_mode": "Manual",
+      "account": "LocalSystem"
+    },
+    "windefendlite": {
+      "path": "C:\\Program Files\\Defender Lite\\wdlite.exe",
+      "start_mode": "Auto",
+      "account": "LocalSystem"
+    }
+  }
+}

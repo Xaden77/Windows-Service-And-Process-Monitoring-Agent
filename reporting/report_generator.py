@@ -28,10 +28,16 @@ def _stamp() -> str:
 def get_monitor_logger(out_dir=LOG_DIR) -> logging.Logger:
     """Timestamped alert log: time | severity | type | name | PID | path | reason."""
     Path(out_dir).mkdir(parents=True, exist_ok=True)
+    target = str((Path(out_dir) / "monitor.log").resolve())
     logger = logging.getLogger("monitor")
-    if not logger.handlers:
+    logger.propagate = False
+    # (Re)attach the file handler if there is none yet or it points at a different log folder.
+    if not any(getattr(h, "baseFilename", None) == target for h in logger.handlers):
+        for h in list(logger.handlers):
+            logger.removeHandler(h)
+            h.close()
         logger.setLevel(logging.INFO)
-        h = logging.FileHandler(Path(out_dir) / "monitor.log", encoding="utf-8")
+        h = logging.FileHandler(target, encoding="utf-8")
         h.setFormatter(logging.Formatter("%(asctime)s | %(message)s"))
         logger.addHandler(h)
     return logger
@@ -43,19 +49,19 @@ def log_alert(logger: logging.Logger, f: dict):
                 f.get("exe_path") or f.get("path") or "-", f.get("reason"))
 
 
-def write_json_log(findings, risk_summary, out_dir=LOG_DIR, notes=None) -> str:
+def write_json_log(findings, risk_summary, out_dir=LOG_DIR, notes=None, meta=None, stamp=None) -> str:
     Path(out_dir).mkdir(parents=True, exist_ok=True)
-    path = Path(out_dir) / f"scan_{_stamp()}.json"
-    payload = {"scan_time": datetime.datetime.now().isoformat(), "risk_summary": risk_summary,
-               "notes": notes or [], "findings": findings}
+    path = Path(out_dir) / f"scan_{stamp or _stamp()}.json"
+    payload = {"scan_time": datetime.datetime.now().isoformat(timespec="seconds"), "meta": meta or {},
+               "risk_summary": risk_summary, "notes": notes or [], "findings": findings}
     with open(path, "w", encoding="utf-8") as f:
-        json.dump(payload, f, indent=2)
+        json.dump(payload, f, indent=2, default=str)
     return str(path)
 
 
-def write_csv_log(findings, out_dir=LOG_DIR) -> str:
+def write_csv_log(findings, out_dir=LOG_DIR, stamp=None) -> str:
     Path(out_dir).mkdir(parents=True, exist_ok=True)
-    path = Path(out_dir) / f"scan_{_stamp()}.csv"
+    path = Path(out_dir) / f"scan_{stamp or _stamp()}.csv"
     extra = sorted({k for f in findings for k in f} - set(COLUMNS))
     with open(path, "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=COLUMNS + extra, extrasaction="ignore", restval="")
@@ -81,9 +87,10 @@ def _row(f) -> str:
             f"<td class='path'>{_e(where)}</td><td>{_e(f.get('reason'))}{chain}</td></tr>")
 
 
-def generate_html_report(findings, risk_summary, out_dir=LOG_DIR, notes=None) -> str:
+def generate_html_report(findings, risk_summary, out_dir=LOG_DIR, notes=None, meta=None, stamp=None) -> str:
     Path(out_dir).mkdir(parents=True, exist_ok=True)
-    path = Path(out_dir) / f"report_{_stamp()}.html"
+    path = Path(out_dir) / f"report_{stamp or _stamp()}.html"
+    meta_html = " &middot; ".join(f"{_e(k)}: {_e(v)}" for k, v in (meta or {}).items())
     important = [f for f in findings if f.get("severity") != "low"]
     low = [f for f in findings if f.get("severity") == "low"]
     head = "<thead><tr><th>Detected</th><th>Severity</th><th>Type</th><th>Process / Service</th><th>PID</th><th>Path</th><th>Reason</th></tr></thead>"
@@ -107,7 +114,8 @@ td{{padding:10px 12px;border-bottom:1px solid #e5e7eb;font-size:13px;vertical-al
 .note{{background:#fef3c7;padding:8px 12px;border-radius:6px}} summary{{cursor:pointer;margin:12px 0;font-weight:600}}
 </style></head><body>
 <h1>Windows Process &amp; Service Monitoring Report</h1>
-<p class="subtitle">Generated {_e(datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))}</p>{note_html}
+<p class="subtitle">Generated {_e(datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))}</p>
+<p class="subtitle">{meta_html}</p>{note_html}
 <div class="summary">
 <div class="card"><div class="num">{_e(risk_summary.get('score', 0))}</div><div class="label">Risk score</div></div>
 <div class="card"><div class="num">{_e(str(risk_summary.get('level', 'n/a')).upper())}</div><div class="label">Risk level</div></div>
@@ -121,4 +129,3 @@ td{{padding:10px 12px;border-bottom:1px solid #e5e7eb;font-size:13px;vertical-al
     with open(path, "w", encoding="utf-8") as f:
         f.write(doc)
     return str(path)
-5

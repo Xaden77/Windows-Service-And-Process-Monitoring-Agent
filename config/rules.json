@@ -1,58 +1,161 @@
 {
   "process_whitelist": [
-    "explorer.exe",
-    "svchost.exe",
-    "lsass.exe",
-    "services.exe",
-    "winlogon.exe",
-    "csrss.exe",
-    "smss.exe",
-    "wininit.exe",
-    "chrome.exe",
-    "msedge.exe",
-    "outlook.exe",
-    "teams.exe",
-    "code.exe"
+    "system", "registry", "system idle process", "memory compression", "secure system",
+    "smss.exe", "csrss.exe", "wininit.exe", "winlogon.exe", "services.exe", "lsass.exe", "lsaiso.exe",
+    "svchost.exe", "fontdrvhost.exe", "dwm.exe", "explorer.exe", "sihost.exe", "taskhostw.exe",
+    "ctfmon.exe", "conhost.exe", "dllhost.exe", "runtimebroker.exe", "searchhost.exe", "searchindexer.exe",
+    "startmenuexperiencehost.exe", "shellexperiencehost.exe", "textinputhost.exe", "spoolsv.exe",
+    "wmiprvse.exe", "audiodg.exe", "msmpeng.exe", "nissrv.exe", "securityhealthservice.exe",
+    "securityhealthsystray.exe", "smartscreen.exe", "userinit.exe", "taskmgr.exe", "wudfhost.exe",
+    "chrome.exe", "msedge.exe", "firefox.exe", "outlook.exe", "teams.exe", "ms-teams.exe", "code.exe",
+    "onedrive.exe", "python.exe", "pythonw.exe", "py.exe"
   ],
 
   "process_blacklist": [
-    "mimikatz.exe",
-    "procdump.exe",
-    "psexec.exe",
-    "nc.exe",
-    "ncat.exe",
-    "netcat.exe"
+    "mimikatz.exe", "procdump.exe", "procdump64.exe", "psexec.exe", "psexec64.exe", "psexesvc.exe",
+    "nc.exe", "nc64.exe", "ncat.exe", "netcat.exe", "rubeus.exe", "sharphound.exe", "lazagne.exe",
+    "pwdump.exe", "wce.exe", "gsecdump.exe", "plink.exe", "chisel.exe", "ngrok.exe"
   ],
 
   "suspicious_parent_child": [
-    { "parent": "winword.exe",     "child": "cmd.exe",        "severity": "high", "reason": "Office app spawning shell - possible macro exploit" },
-    { "parent": "winword.exe",     "child": "powershell.exe", "severity": "high", "reason": "Office app spawning PowerShell - possible macro exploit" },
-    { "parent": "excel.exe",       "child": "cmd.exe",        "severity": "high", "reason": "Office app spawning shell - possible macro exploit" },
-    { "parent": "excel.exe",       "child": "powershell.exe", "severity": "high", "reason": "Office app spawning PowerShell - possible macro exploit" },
-    { "parent": "outlook.exe",     "child": "cmd.exe",        "severity": "high", "reason": "Mail client spawning shell - possible malicious attachment" },
-    { "parent": "outlook.exe",     "child": "powershell.exe", "severity": "high", "reason": "Mail client spawning PowerShell - possible malicious attachment" },
-    { "parent": "chrome.exe",      "child": "cmd.exe",        "severity": "medium", "reason": "Browser spawning shell - possible drive-by exploit" },
-    { "parent": "msedge.exe",      "child": "powershell.exe", "severity": "medium", "reason": "Browser spawning PowerShell - possible drive-by exploit" },
-    { "parent": "svchost.exe",     "child": "cmd.exe",        "severity": "critical", "reason": "Service host spawning shell - possible service exploitation" },
-    { "parent": "explorer.exe",    "child": "powershell.exe", "severity": "low", "reason": "User-initiated PowerShell - verify intent" },
-    { "parent": "wscript.exe",     "child": "cmd.exe",        "severity": "high", "reason": "Script host spawning shell - possible malicious script" },
-    { "parent": "mshta.exe",       "child": "powershell.exe", "severity": "critical", "reason": "mshta.exe executing PowerShell - common living-off-the-land technique" }
+    { "parent": "winword.exe",  "child": "cmd.exe",        "severity": "high",     "reason": "Office app spawning shell - possible macro exploit" },
+    { "parent": "winword.exe",  "child": "powershell.exe", "severity": "high",     "reason": "Office app spawning PowerShell - possible macro exploit" },
+    { "parent": "winword.exe",  "child": "mshta.exe",      "severity": "high",     "reason": "Office app spawning mshta - possible macro exploit" },
+    { "parent": "winword.exe",  "child": "wscript.exe",    "severity": "high",     "reason": "Office app spawning script host - possible macro exploit" },
+    { "parent": "winword.exe",  "child": "rundll32.exe",   "severity": "high",     "reason": "Office app spawning rundll32 - possible macro exploit" },
+    { "parent": "excel.exe",    "child": "cmd.exe",        "severity": "high",     "reason": "Office app spawning shell - possible macro exploit" },
+    { "parent": "excel.exe",    "child": "powershell.exe", "severity": "high",     "reason": "Office app spawning PowerShell - possible macro exploit" },
+    { "parent": "excel.exe",    "child": "mshta.exe",      "severity": "high",     "reason": "Office app spawning mshta - possible macro exploit" },
+    { "parent": "powerpnt.exe", "child": "cmd.exe",        "severity": "high",     "reason": "Office app spawning shell - possible macro exploit" },
+    { "parent": "powerpnt.exe", "child": "powershell.exe", "severity": "high",     "reason": "Office app spawning PowerShell - possible macro exploit" },
+    { "parent": "outlook.exe",  "child": "cmd.exe",        "severity": "high",     "reason": "Mail client spawning shell - possible malicious attachment" },
+    { "parent": "outlook.exe",  "child": "powershell.exe", "severity": "high",     "reason": "Mail client spawning PowerShell - possible malicious attachment" },
+    { "parent": "chrome.exe",   "child": "cmd.exe",        "severity": "medium",   "reason": "Browser spawning shell - possible drive-by exploit" },
+    { "parent": "chrome.exe",   "child": "powershell.exe", "severity": "medium",   "reason": "Browser spawning PowerShell - possible drive-by exploit" },
+    { "parent": "msedge.exe",   "child": "cmd.exe",        "severity": "medium",   "reason": "Browser spawning shell - possible drive-by exploit" },
+    { "parent": "msedge.exe",   "child": "powershell.exe", "severity": "medium",   "reason": "Browser spawning PowerShell - possible drive-by exploit" },
+    { "parent": "firefox.exe",  "child": "cmd.exe",        "severity": "medium",   "reason": "Browser spawning shell - possible drive-by exploit" },
+    { "parent": "firefox.exe",  "child": "powershell.exe", "severity": "medium",   "reason": "Browser spawning PowerShell - possible drive-by exploit" },
+    { "parent": "svchost.exe",  "child": "cmd.exe",        "severity": "critical", "reason": "Service host spawning shell - possible service exploitation" },
+    { "parent": "services.exe", "child": "cmd.exe",        "severity": "critical", "reason": "Service Control Manager launching a shell - service created to run commands (PsExec-style)" },
+    { "parent": "wmiprvse.exe", "child": "cmd.exe",        "severity": "high",     "reason": "WMI provider spawning shell - possible WMI lateral movement" },
+    { "parent": "wmiprvse.exe", "child": "powershell.exe", "severity": "high",     "reason": "WMI provider spawning PowerShell - possible WMI lateral movement" },
+    { "parent": "explorer.exe", "child": "powershell.exe", "severity": "low",      "reason": "User-initiated PowerShell - verify intent" },
+    { "parent": "wscript.exe",  "child": "cmd.exe",        "severity": "high",     "reason": "Script host spawning shell - possible malicious script" },
+    { "parent": "wscript.exe",  "child": "powershell.exe", "severity": "high",     "reason": "Script host spawning PowerShell - possible malicious script" },
+    { "parent": "cscript.exe",  "child": "powershell.exe", "severity": "high",     "reason": "Script host spawning PowerShell - possible malicious script" },
+    { "parent": "mshta.exe",    "child": "powershell.exe", "severity": "critical", "reason": "mshta.exe executing PowerShell - common living-off-the-land technique" },
+    { "parent": "mshta.exe",    "child": "cmd.exe",        "severity": "critical", "reason": "mshta.exe executing a shell - common living-off-the-land technique" },
+    { "parent": "rundll32.exe", "child": "cmd.exe",        "severity": "high",     "reason": "rundll32 spawning shell - possible malicious DLL" },
+    { "parent": "regsvr32.exe", "child": "cmd.exe",        "severity": "high",     "reason": "regsvr32 spawning shell - possible Squiblydoo technique" }
   ],
+
+  "suspicious_ancestry": [
+    {
+      "ancestors": ["winword.exe", "excel.exe", "powerpnt.exe", "outlook.exe", "msaccess.exe", "mspub.exe", "onenote.exe"],
+      "descendants": ["cmd.exe", "powershell.exe", "pwsh.exe", "wscript.exe", "cscript.exe", "mshta.exe",
+                      "rundll32.exe", "regsvr32.exe", "certutil.exe", "bitsadmin.exe", "schtasks.exe"],
+      "severity": "high",
+      "reason": "Office/mail application is an ancestor of a shell or LOLBin - possible multi-stage macro payload"
+    },
+    {
+      "ancestors": ["mshta.exe", "wscript.exe", "cscript.exe"],
+      "descendants": ["powershell.exe", "pwsh.exe", "certutil.exe", "bitsadmin.exe", "schtasks.exe", "rundll32.exe"],
+      "severity": "high",
+      "reason": "Script host is an ancestor of a download/persistence tool - possible script dropper"
+    },
+    {
+      "ancestors": ["wmiprvse.exe"],
+      "descendants": ["powershell.exe", "pwsh.exe", "rundll32.exe", "regsvr32.exe"],
+      "severity": "high",
+      "reason": "WMI provider is an ancestor of a LOLBin - possible remote execution"
+    }
+  ],
+
+  "never_spawn_children": ["lsass.exe", "notepad.exe", "calc.exe", "mspaint.exe"],
+
+  "expected_parents": {
+    "smss.exe":          ["system", "smss.exe"],
+    "wininit.exe":       ["smss.exe"],
+    "winlogon.exe":      ["smss.exe"],
+    "csrss.exe":         ["smss.exe"],
+    "services.exe":      ["wininit.exe"],
+    "lsass.exe":         ["wininit.exe"],
+    "lsaiso.exe":        ["wininit.exe"],
+    "svchost.exe":       ["services.exe", "msmpeng.exe"],
+    "spoolsv.exe":       ["services.exe"],
+    "userinit.exe":      ["winlogon.exe"],
+    "dwm.exe":           ["winlogon.exe"],
+    "taskhostw.exe":     ["svchost.exe"],
+    "runtimebroker.exe": ["svchost.exe"],
+    "wmiprvse.exe":      ["svchost.exe"]
+  },
+
+  "orphan_watch_names": [
+    "cmd.exe", "powershell.exe", "pwsh.exe", "wscript.exe", "cscript.exe", "mshta.exe",
+    "rundll32.exe", "regsvr32.exe", "certutil.exe", "bitsadmin.exe"
+  ],
+
+  "system_binaries": {
+    "svchost.exe":       ["\\windows\\system32\\", "\\windows\\syswow64\\"],
+    "lsass.exe":         ["\\windows\\system32\\"],
+    "lsaiso.exe":        ["\\windows\\system32\\"],
+    "services.exe":      ["\\windows\\system32\\"],
+    "winlogon.exe":      ["\\windows\\system32\\"],
+    "wininit.exe":       ["\\windows\\system32\\"],
+    "csrss.exe":         ["\\windows\\system32\\"],
+    "smss.exe":          ["\\windows\\system32\\"],
+    "spoolsv.exe":       ["\\windows\\system32\\"],
+    "taskhostw.exe":     ["\\windows\\system32\\"],
+    "userinit.exe":      ["\\windows\\system32\\"],
+    "dwm.exe":           ["\\windows\\system32\\"],
+    "conhost.exe":       ["\\windows\\system32\\"],
+    "dllhost.exe":       ["\\windows\\system32\\", "\\windows\\syswow64\\"],
+    "rundll32.exe":      ["\\windows\\system32\\", "\\windows\\syswow64\\"],
+    "regsvr32.exe":      ["\\windows\\system32\\", "\\windows\\syswow64\\"],
+    "cmd.exe":           ["\\windows\\system32\\", "\\windows\\syswow64\\"],
+    "powershell.exe":    ["\\windows\\system32\\windowspowershell\\", "\\windows\\syswow64\\windowspowershell\\"],
+    "explorer.exe":      ["\\windows\\"],
+    "wmiprvse.exe":      ["\\windows\\system32\\wbem\\", "\\windows\\syswow64\\wbem\\"],
+    "runtimebroker.exe": ["\\windows\\system32\\"],
+    "sihost.exe":        ["\\windows\\system32\\"]
+  },
 
   "suspicious_path_patterns": [
     "\\\\Temp\\\\",
     "\\\\AppData\\\\Local\\\\Temp\\\\",
     "\\\\Downloads\\\\",
     "\\\\Users\\\\Public\\\\",
-    "\\\\ProgramData\\\\(?!Microsoft)",
-    "\\\\Recycle"
+    "\\\\ProgramData\\\\(?!Microsoft\\\\|Package Cache\\\\)",
+    "\\\\\\$Recycle\\.Bin\\\\",
+    "\\\\PerfLogs\\\\",
+    "\\\\Windows\\\\Tasks\\\\",
+    "\\\\Windows\\\\Debug\\\\"
+  ],
+
+  "trusted_path_patterns": [
+    "^[A-Za-z]:\\\\Windows\\\\",
+    "^[A-Za-z]:\\\\Program Files\\\\",
+    "^[A-Za-z]:\\\\Program Files \\(x86\\)\\\\",
+    "^[A-Za-z]:\\\\ProgramData\\\\Microsoft\\\\Windows Defender\\\\",
+    "^/(usr|bin|sbin|lib|lib64|opt|snap)/"
   ],
 
   "suspicious_service_path_patterns": [
     "\\\\Temp\\\\",
     "\\\\AppData\\\\",
     "\\\\Downloads\\\\",
-    "\\\\Users\\\\Public\\\\"
+    "\\\\Users\\\\Public\\\\",
+    "\\\\PerfLogs\\\\",
+    "\\\\\\$Recycle\\.Bin\\\\"
+  ],
+
+  "weak_trustees": [
+    "WD", "BU", "AU", "IU",
+    "Everyone",
+    "BUILTIN\\Users",
+    "NT AUTHORITY\\Authenticated Users",
+    "NT AUTHORITY\\INTERACTIVE"
   ],
 
   "severity_weights": {
@@ -60,5 +163,7 @@
     "medium": 3,
     "high": 7,
     "critical": 10
-  }
+  },
+
+  "low_severity_score_cap": 10
 }
