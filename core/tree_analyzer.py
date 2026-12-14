@@ -1,122 +1,142 @@
 """
 tree_analyzer.py
 
-Builds the parent-child process tree from a process snapshot and flags
-lineages that match known-suspicious patterns (e.g. an Office app
-spawning a shell, a browser spawning PowerShell).
+Builds the parent-child process tree and flags:
+  * suspicious direct parent->child pairs            (suspicious_parent_child)
+  * multi-hop chains, e.g. winword -> x -> powershell (suspicious_ancestry)
+  * system processes with an unexpected parent        (unexpected_parent)
+  * processes that should never have children        (injection_suspected)
+  * orphaned shells/LOLBins whose parent already exited (orphaned_process)
 
-Depends on: core.process_scanner.ProcessInfo
-Rules are loaded from config/rules.json so detection logic can be tuned
-without touching code.
+PID reuse is handled: a "parent" that started AFTER its child cannot be the
+real parent (Windows recycles PIDs), so it is treated as exited.
 """
 
 import json
-from pathlib import Path
+
+from core.paths import RULES_PATH
 from core.process_scanner import ProcessInfo
+import re
+
+MAX_DEPTH = 50
 
 
-def load_rules(rules_path: str = "config/rules.json") -> dict:
-    with open(rules_path, "r") as f:
+def load_rules(rules_path=RULES_PATH) -> dict:
+    with open(rules_path, "r", encoding="utf-8") as f:
         return json.load(f)
 
 
-def build_pid_index(processes: list[ProcessInfo]) -> dict[int, ProcessInfo]:
-    """Map PID -> ProcessInfo for quick parent lookups."""
+def build_pid_index(processes):
     return {p.pid: p for p in processes}
 
 
-def annotate_parent_names(processes: list[ProcessInfo]) -> list[ProcessInfo]:
-    """
-    Fill in parent_name for every process by looking up its PPID.
-    If the parent is no longer running (already exited), parent_name
-    is left as 'unknown' - this itself can be a mild signal for
-    short-lived dropper/launcher behavior.
-    """
-    pid_index = build_pid_index(processes)
+def _real_parent(p: ProcessInfo, index: dict):
+    parent = index.get(p.ppid)
+    if parent is None or parent.pid == p.pid:
+        return None
+    if parent.create_time and p.create_time and parent.create_time > p.create_time:
+        return None  # PID was recycled: this is not the original parent
+    return parent
+
+
+def annotate_parent_names(processes):
+    index = build_pid_index(processes)
     for p in processes:
-        parent = pid_index.get(p.ppid)
+        parent = _real_parent(p, index)
         p.parent_name = parent.name if parent else "unknown (parent exited)"
     return processes
 
 
-def detect_suspicious_lineages(processes: list[ProcessInfo], rules: dict) -> list[dict]:
-    """
-    Compare each process's (parent, child) name pair against the
-    suspicious_parent_child rule table. Returns a list of findings.
-    """
-    findings = []
-    rule_table = rules.get("suspicious_parent_child", [])
+def ancestry(p: ProcessInfo, index: dict) -> list[ProcessInfo]:
+    """Ancestors from direct parent upward (cycle-safe, depth-limited)."""
+    chain, seen, cur = [], {p.pid}, p
+    for _ in range(MAX_DEPTH):
+        parent = _real_parent(cur, index)
+        if parent is None or parent.pid in seen:
+            break
+        chain.append(parent)
+        seen.add(parent.pid)
+        cur = parent
+    return chain
 
-    # Build a quick lookup: (parent_name, child_name) -> rule
-    rule_index = {
-        (r["parent"].lower(), r["child"].lower()): r for r in rule_table
+
+def _base(p, rule_type, severity, reason, chain=None, **extra):
+    d = {
+        "type": rule_type, "severity": severity, "reason": reason,
+        "pid": p.pid, "ppid": p.ppid, "process": p.name,
+        "parent_process": p.parent_name, "exe_path": p.exe_path,
+        "cmdline": p.cmdline, "create_time": p.create_time,
     }
-
-    for p in processes:
-        key = (p.parent_name.lower(), p.name.lower())
-        rule = rule_index.get(key)
-        if rule:
-            findings.append(
-                {
-                    "type": "suspicious_parent_child",
-                    "severity": rule["severity"],
-                    "reason": rule["reason"],
-                    "pid": p.pid,
-                    "ppid": p.ppid,
-                    "process": p.name,
-                    "parent_process": p.parent_name,
-                    "exe_path": p.exe_path,
-                    "cmdline": p.cmdline,
-                    "create_time": p.create_time,
-                }
-            )
-
-    return findings
+    if chain:
+        d["chain"] = chain
+    d.update(extra)
+    return d
 
 
-def detect_orphaned_or_unknown_parents(processes: list[ProcessInfo]) -> list[dict]:
-    """
-    Flag processes whose parent has already exited. Not inherently
-    malicious, but a common trait of droppers/launchers that spawn
-    a payload and immediately terminate. Reported as low severity
-    informational findings for the analyst to review.
-    """
-    findings = []
-    for p in processes:
-        if p.parent_name.startswith("unknown"):
-            findings.append(
-                {
-                    "type": "orphaned_process",
-                    "severity": "low",
-                    "reason": "Parent process has already exited",
-                    "pid": p.pid,
-                    "ppid": p.ppid,
-                    "process": p.name,
-                    "exe_path": p.exe_path,
-                    "cmdline": p.cmdline,
-                    "create_time": p.create_time,
-                }
-            )
-    return findings
+def _chain_str(p, anc):
+    return " -> ".join([a.name for a in reversed(anc)] + [p.name])
 
 
 def analyze_tree(processes: list[ProcessInfo], rules: dict) -> list[dict]:
-    """Full pipeline: annotate parents, then run all tree-based checks."""
     processes = annotate_parent_names(processes)
+    index = build_pid_index(processes)
     findings = []
-    findings.extend(detect_suspicious_lineages(processes, rules))
-    findings.extend(detect_orphaned_or_unknown_parents(processes))
+
+    pair_rules = {(r["parent"].lower(), r["child"].lower()): r for r in rules.get("suspicious_parent_child", [])}
+    ancestry_rules = rules.get("suspicious_ancestry", [])
+    no_children = {n.lower() for n in rules.get("never_spawn_children", [])}
+    expected = {k.lower(): {x.lower() for x in v} for k, v in rules.get("expected_parents", {}).items()}
+    orphan_watch = {n.lower() for n in rules.get("orphan_watch_names", [])}
+    path_pats = [re.compile(x, re.IGNORECASE) for x in rules.get("suspicious_path_patterns", [])]
+
+    for p in processes:
+        anc = ancestry(p, index)
+        parent = anc[0] if anc else None
+        chain = _chain_str(p, anc)
+        fired_pair = False
+
+        if parent:
+            # 1. direct pair
+            rule = pair_rules.get((parent.name, p.name))
+            if rule:
+                fired_pair = True
+                findings.append(_base(p, "suspicious_parent_child", rule["severity"], rule["reason"], chain=chain))
+
+            # 2. never-spawn parents (injection sign)
+            if parent.name in no_children:
+                findings.append(_base(p, "injection_suspected", "critical",
+                                      f"{parent.name} never legitimately spawns children - possible code injection",
+                                      chain=chain))
+
+            # 3. unexpected parent for core system processes
+            exp = expected.get(p.name)
+            if exp and parent.name not in exp:
+                findings.append(_base(p, "unexpected_parent", "high",
+                                      f"{p.name} should be started by {', '.join(sorted(exp))}, not {parent.name} "
+                                      f"- possible masquerading/process hollowing", chain=chain))
+        else:
+            # 4. orphan - only for shells/LOLBins or binaries in risky paths (avoids system-process noise)
+            risky_path = any(pat.search(p.exe_path) for pat in path_pats) if p.exe_path else False
+            if p.name in orphan_watch or risky_path:
+                findings.append(_base(p, "orphaned_process", "low",
+                                      "Parent process has already exited (possible dropper/launcher)", chain=chain))
+
+        # 5. multi-hop ancestry (skip if the direct-pair rule already reported this process)
+        if not fired_pair:
+            names = {a.name: a for a in anc}
+            for r in ancestry_rules:
+                if p.name in {d.lower() for d in r["descendants"]}:
+                    hit = next((names[a.lower()] for a in r["ancestors"] if a.lower() in names), None)
+                    if hit:
+                        findings.append(_base(p, "suspicious_ancestry", r["severity"], r["reason"], chain=chain))
+                        break
     return findings
 
 
 if __name__ == "__main__":
     from core.process_scanner import scan_processes
-
     rules = load_rules()
-    procs = scan_processes()
-    results = analyze_tree(procs, rules)
-
+    results = analyze_tree(scan_processes(check_signatures=False), rules)
     print(f"Found {len(results)} tree-based findings.\n")
     for f in results:
-        print(f"[{f['severity'].upper()}] {f['type']}: {f['process']} (PID {f['pid']}) "
-              f"<- parent {f.get('parent_process', 'n/a')} :: {f['reason']}")
+        print(f"[{f['severity'].upper()}] {f['type']}: {f.get('chain', f['process'])} (PID {f['pid']}) :: {f['reason']}")

@@ -1,17 +1,19 @@
 """
 process_scanner.py
 
-Enumerates all running processes on the system and captures the fields
-needed by downstream analysis modules: PID, PPID, name, executable path,
-command line, username, and start time.
+Enumerates running processes and captures: PID, PPID, name, executable
+path, command line, user, start time and (optionally, Windows only) the
+Authenticode signature status of the executable.
 
-Requires: psutil (pip install psutil)
-Works cross-platform, but path/service semantics target Windows.
+Requires: psutil
 """
 
-import psutil
 import datetime
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+
+import psutil
+
+from core.signatures import get_signatures
 
 
 @dataclass
@@ -22,60 +24,53 @@ class ProcessInfo:
     exe_path: str
     cmdline: str
     username: str
-    create_time: str
-    parent_name: str = ""  # filled in by tree_analyzer later
+    create_time: str            # ISO string, "" when unavailable
+    parent_name: str = ""       # filled in by tree_analyzer
+    signature: str = "not_checked"   # valid | unsigned | invalid | not_checked
 
     def to_dict(self):
-        return {
-            "pid": self.pid,
-            "ppid": self.ppid,
-            "name": self.name,
-            "exe_path": self.exe_path,
-            "cmdline": self.cmdline,
-            "username": self.username,
-            "create_time": self.create_time,
-            "parent_name": self.parent_name,
-        }
+        return dict(self.__dict__)
 
 
-def scan_processes() -> list[ProcessInfo]:
+def _iso(ts) -> str:
+    """Epoch -> ISO string. Returns '' for None/invalid values instead of crashing."""
+    try:
+        return datetime.datetime.fromtimestamp(ts).isoformat() if ts else ""
+    except (OSError, OverflowError, ValueError, TypeError):
+        return ""
+
+
+def scan_processes(check_signatures: bool = True) -> list[ProcessInfo]:
     """
-    Snapshot every running process. Returns a list of ProcessInfo objects.
-    Gracefully skips processes that disappear mid-scan or that we lack
-    permission to inspect (common for SYSTEM-owned processes).
+    Snapshot every running process. Processes that vanish mid-scan or that
+    cannot be inspected are skipped; individual unreadable fields (psutil
+    returns None for them) are replaced with safe defaults.
     """
     processes = []
-
-    for proc in psutil.process_iter(
-        ["pid", "ppid", "name", "exe", "cmdline", "username", "create_time"]
-    ):
+    for proc in psutil.process_iter(["pid", "ppid", "name", "exe", "cmdline", "username", "create_time"]):
         try:
             info = proc.info
-            create_time = datetime.datetime.fromtimestamp(
-                info.get("create_time", 0)
-            ).isoformat()
-
-            processes.append(
-                ProcessInfo(
-                    pid=info.get("pid"),
-                    ppid=info.get("ppid"),
-                    name=(info.get("name") or "").lower(),
-                    exe_path=info.get("exe") or "",
-                    cmdline=" ".join(info.get("cmdline") or []),
-                    username=info.get("username") or "unknown",
-                    create_time=create_time,
-                )
-            )
+            processes.append(ProcessInfo(
+                pid=info.get("pid") or 0,
+                ppid=info.get("ppid") or 0,
+                name=(info.get("name") or "").lower(),
+                exe_path=info.get("exe") or "",
+                cmdline=" ".join(info.get("cmdline") or []),
+                username=info.get("username") or "unknown",
+                create_time=_iso(info.get("create_time")),
+            ))
         except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
-            # Process ended during enumeration, or we don't have access rights.
             continue
 
+    if check_signatures:
+        sigs = get_signatures([p.exe_path for p in processes if p.exe_path])
+        for p in processes:
+            p.signature = sigs.get(p.exe_path, "not_checked")
     return processes
 
 
 if __name__ == "__main__":
-    # Quick standalone test: print a snapshot of current processes.
-    procs = scan_processes()
+    procs = scan_processes(check_signatures=False)
     print(f"Captured {len(procs)} processes.\n")
     for p in procs[:10]:
         print(f"PID={p.pid:<7} PPID={p.ppid:<7} {p.name:<25} {p.exe_path}")
