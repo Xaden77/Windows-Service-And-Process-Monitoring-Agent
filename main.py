@@ -37,7 +37,7 @@ from core.service_auditor import (enumerate_services, audit_services, load_basel
 from core.process_classifier import classify_processes
 from core.alert_engine import consolidate_findings, score_overall_risk, prioritize_alerts, finding_key
 from reporting.report_generator import (write_json_log, write_csv_log, generate_html_report,
-                                        get_monitor_logger, log_alert)
+                                        get_monitor_logger, log_alert, close_monitor_logger)
 
 REQUIRED_RULE_KEYS = ["process_whitelist", "process_blacklist", "suspicious_parent_child", "suspicious_path_patterns",
                       "suspicious_service_path_patterns", "severity_weights"]
@@ -240,6 +240,8 @@ def main(argv=None) -> int:
     except (FileNotFoundError, json.JSONDecodeError) as e:
         print(f"ERROR: could not load configuration: {e}", file=sys.stderr)
         return 1
+    finally:
+        close_monitor_logger()
     if args.fail_on_high and (risk["breakdown"]["critical"] or risk["breakdown"]["high"]):
         return 2
     return 0

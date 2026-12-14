@@ -75,8 +75,14 @@ def classify_processes(processes: list[ProcessInfo], rules: dict) -> list[dict]:
                                          f"(expected {' or '.join(sysbins[name])})"))
                 flagged = True
 
-        # Typosquat: one edit away from a protected name (but not that name itself)
-        if name not in sysbins:
+        # Typosquat: one edit away from a protected name (but not that name itself).
+        # Skipped for whitelisted names and for programs installed in a trusted location
+        # (C:\\Windows, Program Files) with a signature that is not unsigned/invalid: writing
+        # there needs admin rights, and real vendor tools such as uihost.exe live there
+        # (uihost.exe is one letter away from sihost.exe).
+        in_trusted_install = (bool(p.exe_path) and any(t.search(p.exe_path) for t in trusted)
+                              and p.signature not in ("unsigned", "invalid"))
+        if name not in sysbins and name not in whitelist and not in_trusted_install:
             for protected in sysbins:
                 if len(protected) >= 6 and _osa_distance(name, protected) == 1:
                     findings.append(_finding(p, "typosquatted_process", "high",

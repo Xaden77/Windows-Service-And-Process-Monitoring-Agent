@@ -43,6 +43,14 @@ def get_monitor_logger(out_dir=LOG_DIR) -> logging.Logger:
     return logger
 
 
+def close_monitor_logger():
+    """Close monitor.log so the file is released (Windows locks open files)."""
+    logger = logging.getLogger("monitor")
+    for h in list(logger.handlers):
+        logger.removeHandler(h)
+        h.close()
+
+
 def log_alert(logger: logging.Logger, f: dict):
     logger.info("%s | %s | %s | PID=%s | %s | %s", f.get("severity", "").upper(), f.get("type"),
                 f.get("process") or f.get("service_name"), f.get("pid", "-"),

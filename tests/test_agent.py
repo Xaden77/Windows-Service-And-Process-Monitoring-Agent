@@ -10,6 +10,7 @@ tested with mocks, so the whole suite also runs on Linux/macOS.
 """
 
 import json
+import logging
 import os
 import re
 import subprocess
@@ -171,6 +172,17 @@ class TestClassifier(unittest.TestCase):
         self.assertIn("typosquatted_process", types(self.one(P(1, 0, "scvhost.exe", r"C:\x\scvhost.exe"))))
         self.assertIn("typosquatted_process", types(self.one(P(1, 0, "lsasss.exe", r"C:\x\lsasss.exe"))))
         self.assertEqual(_osa_distance("svchost.exe", "scvhost.exe"), 1)
+
+    def test_typosquat_not_flagged_for_installed_vendor_tool(self):
+        # uihost.exe is one edit from sihost.exe but is a real vendor tool under Program Files
+        legit = P(1, 0, "uihost.exe", r"C:\Program Files\McAfee\WebAdvisor\UIHost.exe")
+        self.assertNotIn("typosquatted_process", types(self.one(legit)))
+        legit_nosig = P(1, 0, "uihost.exe", r"C:\Program Files\Vendor\UIHost.exe", sig_="not_checked")
+        self.assertNotIn("typosquatted_process", types(self.one(legit_nosig)))
+        # same name in a user folder, or unsigned in Program Files, is still flagged
+        self.assertIn("typosquatted_process", types(self.one(P(1, 0, "uihost.exe", r"C:\Users\a\uihost.exe"))))
+        self.assertIn("typosquatted_process",
+                      types(self.one(P(1, 0, "uihost.exe", r"C:\Program Files\X\uihost.exe", sig_="unsigned"))))
 
     def test_signature(self):
         self.assertEqual(self.one(P(1, 0, "a.exe", r"C:\Program Files\A\a.exe", sig_="unsigned"))[0]["severity"], "medium")
@@ -384,8 +396,10 @@ class TestReporting(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d1, tempfile.TemporaryDirectory() as d2:
             rg.log_alert(rg.get_monitor_logger(d1), {"severity": "high", "type": "a", "reason": "r1"})
             rg.log_alert(rg.get_monitor_logger(d2), {"severity": "low", "type": "b", "reason": "r2"})
+            rg.close_monitor_logger()          # release the file, otherwise Windows can't delete the temp folder
             self.assertIn("r1", (Path(d1) / "monitor.log").read_text())
             self.assertIn("r2", (Path(d2) / "monitor.log").read_text())
+            self.assertEqual(logging.getLogger("monitor").handlers, [])
 
 
 # =============================================================== end-to-end
