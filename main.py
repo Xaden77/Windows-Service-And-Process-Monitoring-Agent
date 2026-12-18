@@ -196,8 +196,9 @@ def run_watch(args) -> tuple[list[dict], dict]:
                 seen[finding_key(f)] = f
                 log_alert(logger, f)
                 if f["severity"] != "low" or args.verbose:
+                    pid = f" (PID {f['pid']})" if f.get("pid") is not None else ""
                     print(f"{f['detected_at']} [{f['severity'].upper():8}] {f['type']}: "
-                          f"{f.get('chain') or f.get('process') or f.get('service_name')} :: {f['reason']}")
+                          f"{f.get('chain') or f.get('process') or f.get('service_name')}{pid} :: {f['reason']}")
             if args.cycles and cycle >= args.cycles:
                 break
             time.sleep(args.interval)

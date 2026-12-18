@@ -6,8 +6,11 @@ prioritises alerts.
 
 Scoring: sum of severity weights, but LOW findings contribute at most
 `low_severity_score_cap` points in total, so many informational findings can no
-longer push a clean machine to CRITICAL. The overall level is also floored by the
-worst finding: any critical finding => CRITICAL, any high finding => at least ELEVATED.
+longer push a clean machine to CRITICAL. The overall level is also tied to the
+worst finding:
+  * floor:   any critical finding => CRITICAL, any high finding => at least ELEVATED
+  * ceiling: with no high/critical findings the level is at most ELEVATED, so a pile of
+             medium findings (e.g. unsigned apps) is not reported as HIGH risk.
 """
 
 import datetime
@@ -63,6 +66,8 @@ def score_overall_risk(findings: list[dict], rules: dict) -> dict:
     floor = "critical" if breakdown["critical"] else "elevated" if breakdown["high"] else "clean"
     if LEVELS.index(floor) > LEVELS.index(level):
         level = floor
+    if not breakdown["critical"] and not breakdown["high"] and LEVELS.index(level) > LEVELS.index("elevated"):
+        level = "elevated"
 
     return {"score": score, "level": level, "breakdown": breakdown, "total_findings": len(findings)}
 

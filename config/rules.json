@@ -150,6 +150,11 @@
     "\\\\\\$Recycle\\.Bin\\\\"
   ],
 
+  "start_mode_change_ignore": [
+    "BITS", "wuauserv", "UsoSvc", "DoSvc", "TrustedInstaller", "msiserver", "sppsvc",
+    "edgeupdate", "edgeupdatem", "gupdate", "gupdatem", "MapsBroker", "WaaSMedicSvc"
+  ],
+
   "weak_trustees": [
     "WD", "BU", "AU", "IU",
     "Everyone",

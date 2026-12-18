@@ -292,6 +292,8 @@ def audit_services(services: list[ServiceInfo], rules: dict, baseline: dict | No
     patterns = [re.compile(p, re.IGNORECASE) for p in rules.get("suspicious_service_path_patterns", [])]
     weak = rules.get("weak_trustees", ["WD", "BU", "AU", "IU"])
     sddl_weak = [w for w in weak if len(w) == 2]
+    # Services whose start mode Windows changes by itself (e.g. BITS flips Manual <-> Auto)
+    mode_ignore = {n.lower() for n in rules.get("start_mode_change_ignore", [])}
 
     for svc in services:
         pat = next((p for p in patterns if p.search(svc.path)), None)
@@ -324,7 +326,8 @@ def audit_services(services: list[ServiceInfo], rules: dict, baseline: dict | No
                 if known.get("account") and known["account"].lower() != svc.account.lower():
                     findings.append(_f(svc, "modified_service", "high",
                                        f"Service account changed: {known['account']} -> {svc.account}"))
-                if known.get("start_mode") and known["start_mode"].lower() != svc.start_mode.lower():
+                if (known.get("start_mode") and known["start_mode"].lower() != svc.start_mode.lower()
+                        and svc.name.lower() not in mode_ignore):
                     findings.append(_f(svc, "service_start_mode_changed", "medium",
                                        f"Start mode changed: {known['start_mode']} -> {svc.start_mode}"))
     return findings

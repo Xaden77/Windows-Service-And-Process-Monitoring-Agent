@@ -265,6 +265,14 @@ class TestServiceAudit(unittest.TestCase):
                   ("WinDefendLite", "modified_service")}
         self.assertEqual(got, expect)
 
+    def test_start_mode_ignore_list(self):
+        bits = sa.ServiceInfo("BITS", "BITS", r"C:\Windows\System32\svchost.exe -k netsvcs", "Auto", "Running", "LocalSystem")
+        other = sa.ServiceInfo("Foo", "Foo", r"C:\Windows\System32\foo.exe", "Auto", "Running", "LocalSystem")
+        base = {"bits": {"path": bits.path, "start_mode": "Manual", "account": "LocalSystem"},
+                "foo": {"path": other.path, "start_mode": "Manual", "account": "LocalSystem"}}
+        f = sa.audit_services([bits, other], RULES, base)
+        self.assertEqual([(x["service_name"], x["type"]) for x in f], [("Foo", "service_start_mode_changed")])
+
     def test_baseline_roundtrip_and_no_findings(self):
         svcs = sa.demo_services()[:2]
         sa.save_baseline(svcs, self.bl, demo=True)
@@ -336,6 +344,15 @@ class TestSignatures(unittest.TestCase):
         self.assertEqual(sig._map_status("UnknownError"), "not_checked")
         self.assertEqual(sig._map_status("NotSupportedFileFormat"), "not_checked")
 
+    def test_store_apps_are_package_signed(self):
+        store = r"C:\Program Files\WindowsApps\5319275A.WhatsAppDesktop_2.2450.6.0_x64__cv1g1gvanyjgm\WhatsApp.Root.exe"
+        self.assertEqual(sig._map_status("NotSigned", store), "package_signed")
+        self.assertEqual(sig._map_status("NotSigned", r"C:\Windows\SystemApps\X\a.exe"), "package_signed")
+        self.assertEqual(sig._map_status("NotSigned", r"C:\Users\a\Downloads\updates.exe"), "unsigned")
+        self.assertEqual(sig._map_status("HashMismatch", store), "invalid")
+        p = P(1, 0, "whatsapp.root.exe", store, sig_="package_signed")
+        self.assertEqual(classify_processes([p], RULES), [])
+
     def test_non_windows(self):
         with mock.patch.object(sig.platform, "system", return_value="Linux"):
             self.assertEqual(sig.get_signatures(["/bin/ls"]), {"/bin/ls": "not_checked"})
@@ -365,6 +382,14 @@ class TestAlertEngine(unittest.TestCase):
         r = score_overall_risk(consolidate_findings(lows), RULES)
         self.assertEqual(r["score"], 10)
         self.assertEqual(r["level"], "elevated")
+
+    def test_mediums_only_capped_at_elevated(self):
+        mediums = [{"type": "u", "severity": "medium", "reason": "r", "pid": i, "process": "x"} for i in range(20)]
+        r = score_overall_risk(mediums, RULES)
+        self.assertEqual(r["score"], 60)
+        self.assertEqual(r["level"], "elevated")
+        r = score_overall_risk(mediums + [{"type": "h", "severity": "high", "reason": "r"}], RULES)
+        self.assertEqual(r["level"], "critical")
 
     def test_floor_and_clean(self):
         self.assertEqual(score_overall_risk([], RULES)["level"], "clean")
