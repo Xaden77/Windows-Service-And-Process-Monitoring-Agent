@@ -38,7 +38,7 @@ report_*.html
 # The demo baseline (config/service_baseline_demo.json) is still committed.
 config/service_baseline.json
 config/*.tmp
-/config/service_baseline.json
+
 # ---------------------------------------------------------------
 # Editor / OS clutter
 # ---------------------------------------------------------------
@@ -52,8 +52,12 @@ desktop.ini
 # Telemetry hooks added by an IDE extension (not part of the project)
 .github/modernize/
 
-# Build / packaging artifacts
+# ---------------------------------------------------------------
+# Build / packaging artifacts (PyInstaller: build_exe.ps1)
+# ---------------------------------------------------------------
 build/
 dist/
+*.spec
 *.egg-info/
 *.zip
+*.exe

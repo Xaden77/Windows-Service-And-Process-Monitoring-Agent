@@ -26,6 +26,7 @@ import re
 import subprocess
 
 _CACHE: dict[str, str] = {}
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)   # no console flash when run from the GUI/.exe
 
 _SCRIPT = (
     "$ErrorActionPreference='SilentlyContinue';"
@@ -69,7 +70,7 @@ def get_signatures(paths: list[str], chunk: int = 60, timeout: int = 180) -> dic
             out = subprocess.run(
                 ["powershell", "-NoProfile", "-NonInteractive", "-Command", _SCRIPT],
                 input="\n".join(batch), capture_output=True, text=True,
-                encoding="utf-8", errors="replace", timeout=timeout,
+                encoding="utf-8", errors="replace", timeout=timeout, creationflags=NO_WINDOW,
             ).stdout
         except (OSError, subprocess.SubprocessError):
             continue

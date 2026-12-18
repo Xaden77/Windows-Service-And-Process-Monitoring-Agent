@@ -166,9 +166,15 @@ def weak_acl_principals(icacls_output: str, weak) -> list[str]:
 
 
 # ----------------------------------------------------------------- enumeration
+# Stops sc.exe / icacls / PowerShell from flashing a console window for every call when the
+# agent runs as a windowed app (gui.py with pythonw, or the packaged .exe). 0 on other systems.
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
 def _run(cmd: list[str], timeout: int = 30) -> str:
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
+                              creationflags=NO_WINDOW).stdout
     except (OSError, subprocess.SubprocessError):
         return ""
 

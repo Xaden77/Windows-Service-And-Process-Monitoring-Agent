@@ -8,6 +8,8 @@ The window tests open a real (hidden) Tk window and click through it. They are
 skipped automatically when Tkinter or a display is not available.
 """
 
+import contextlib
+import io
 import queue
 import sys
 import tempfile
@@ -30,6 +32,11 @@ except ImportError as e:                                    # Python built witho
     _TK_IMPORT_ERROR = e
 
 
+def quiet():
+    """Swallow the agent's console output so the test log stays readable."""
+    return contextlib.redirect_stdout(io.StringIO())
+
+
 # =============================================================== stop signal (no window needed)
 class TestStopSignal(unittest.TestCase):
     def test_watch_stops_quickly_and_writes_report(self):
@@ -38,7 +45,8 @@ class TestStopSignal(unittest.TestCase):
             stop = threading.Event()
             threading.Timer(0.5, stop.set).start()
             t = time.perf_counter()
-            code, risk = agent.execute(args, stop)
+            with quiet():
+                code, risk = agent.execute(args, stop)
             self.assertLess(time.perf_counter() - t, 10, "Stop must not wait for the 60 s interval")
             self.assertEqual(code, 0)
             self.assertEqual(risk["level"], "critical")
@@ -49,13 +57,15 @@ class TestStopSignal(unittest.TestCase):
             args = agent.build_parser().parse_args(["--demo", "--watch", "--log-dir", d])
             stop = threading.Event()
             stop.set()
-            code, risk = agent.execute(args, stop)
+            with quiet():
+                code, risk = agent.execute(args, stop)
             self.assertEqual((code, risk["total_findings"]), (0, 0))
 
     def test_cli_main_unchanged(self):
         with tempfile.TemporaryDirectory() as d:
-            self.assertEqual(agent.main(["--demo", "--log-dir", d]), 0)
-            self.assertEqual(agent.main(["--demo", "--log-dir", d, "--fail-on-high"]), 2)
+            with quiet():
+                self.assertEqual(agent.main(["--demo", "--log-dir", d]), 0)
+                self.assertEqual(agent.main(["--demo", "--log-dir", d, "--fail-on-high"]), 2)
 
 
 # =============================================================== helpers (no window needed)
