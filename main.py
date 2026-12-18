@@ -26,6 +26,7 @@ import datetime
 import json
 import platform
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -164,9 +165,10 @@ def run_scan(args) -> tuple[list[dict], dict]:
 
 
 # ---------------------------------------------------------------------------- watch mode
-def run_watch(args) -> tuple[list[dict], dict]:
+def run_watch(args, stop_event: threading.Event | None = None) -> tuple[list[dict], dict]:
     """Real-time monitoring: re-scan processes every --interval s and services every --service-interval s.
-    Only NEW findings are printed/logged; a consolidated report is written when monitoring stops."""
+    Only NEW findings are printed/logged; a consolidated report is written when monitoring stops.
+    Stops on Ctrl+C (command line) or when `stop_event` is set (GUI Stop button)."""
     demo = args.demo
     out_dir = Path(args.log_dir) if args.log_dir else LOG_DIR
     rules = load_rules(args.rules or RULES_PATH)
@@ -182,7 +184,7 @@ def run_watch(args) -> tuple[list[dict], dict]:
     print(f"Real-time monitoring started (processes every {args.interval}s, services every "
           f"{args.service_interval}s). Press Ctrl+C to stop.")
     try:
-        while args.cycles == 0 or cycle < args.cycles:
+        while (args.cycles == 0 or cycle < args.cycles) and not (stop_event and stop_event.is_set()):
             cycle += 1
             now = time.monotonic()
             _, tree_f, cls_f = process_stage(args, rules, demo)
@@ -201,7 +203,12 @@ def run_watch(args) -> tuple[list[dict], dict]:
                           f"{f.get('chain') or f.get('process') or f.get('service_name')}{pid} :: {f['reason']}")
             if args.cycles and cycle >= args.cycles:
                 break
-            time.sleep(args.interval)
+            if stop_event is not None:
+                if stop_event.wait(args.interval):     # returns True as soon as Stop is pressed
+                    print("\nMonitoring stopped by user.")
+                    break
+            else:
+                time.sleep(args.interval)
     except KeyboardInterrupt:
         print("\nMonitoring stopped by user.")
 
@@ -231,21 +238,27 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
-def main(argv=None) -> int:
-    args = build_parser().parse_args(argv)
+def execute(args, stop_event: threading.Event | None = None) -> tuple[int, dict | None]:
+    """Run a scan or watch session for parsed `args`. Returns (exit_code, risk_summary_or_None).
+    Shared by the command line (main) and the GUI (gui.py)."""
     try:
-        findings, risk = run_watch(args) if args.watch else run_scan(args)
+        findings, risk = run_watch(args, stop_event) if args.watch else run_scan(args)
     except KeyboardInterrupt:
         print("\nScan interrupted by user.")
-        return 1
+        return 1, None
     except (FileNotFoundError, json.JSONDecodeError) as e:
         print(f"ERROR: could not load configuration: {e}", file=sys.stderr)
-        return 1
+        return 1, None
     finally:
         close_monitor_logger()
     if args.fail_on_high and (risk["breakdown"]["critical"] or risk["breakdown"]["high"]):
-        return 2
-    return 0
+        return 2, risk
+    return 0, risk
+
+
+def main(argv=None) -> int:
+    code, _ = execute(build_parser().parse_args(argv))
+    return code
 
 
 if __name__ == "__main__":
