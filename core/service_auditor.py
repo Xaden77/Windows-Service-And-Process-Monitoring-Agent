@@ -1,4 +1,4 @@
-"""
+r"""
 service_auditor.py
 
 Enumerates Windows services and audits them.
@@ -9,7 +9,16 @@ Enumerates Windows services and audits them.
   writable_service_binary       high    non-admins can overwrite the service binary or its folder (icacls)
   newly_registered_service      medium  not in the baseline
   modified_service              high    path/account changed since the baseline
+  service_binary_updated        low     path changed only in a version/package folder (software update)
   service_start_mode_changed    medium  start mode changed since the baseline
+
+Two normal Windows behaviours are handled so they are not reported as changes:
+  * Per-user services get a random suffix per logon session (CDPUserSvc_3c7a2,
+    WpnUserService_5f2a1, ...). The suffix is stripped before comparing with the baseline.
+  * Updated software installs into a new version folder (Defender Platform\4.18.x,
+    OneDrive\25.040.x, Brave\131.1.x, WindowsApps\Pkg_32.106.x_x64__..., DriverStore
+    hash folders). If the path differs ONLY in such version/hash parts it is reported as a
+    low "service_binary_updated" instead of a high "modified_service".
 
 BASELINE: it is only (re)written on first run or when explicitly requested
 (--init-baseline / --update-baseline). It is NOT overwritten by ordinary scans,
@@ -245,6 +254,25 @@ def enumerate_services(demo: bool = False) -> list[ServiceInfo]:
     return _enumerate_windows()
 
 
+# ----------------------------------------------------------------- name / path normalisation
+_PER_USER_SUFFIX = re.compile(r"_[0-9a-f]{4,8}$", re.IGNORECASE)
+# Long hex ids (DriverStore "inf_amd64_1fdbc918cb04eef5") are replaced FIRST, as whole words,
+# so the version pattern cannot swallow part of them ("amd64_7239..." would otherwise match).
+_HEX_IDS = re.compile(r"(?<![0-9a-z])[0-9a-f]{12,}(?![0-9a-z])")
+_VERSION_PARTS = re.compile(r"\d+(?:[._]\d+)+|\d{5,}")
+
+
+def service_key(name: str) -> str:
+    """Baseline key: lower-case name without the per-logon-session suffix of per-user services."""
+    return _PER_USER_SUFFIX.sub("", (name or "").lower())
+
+
+def path_without_versions(path: str) -> str:
+    """Path with version numbers / long hex ids replaced, used to recognise software updates."""
+    p = _HEX_IDS.sub("#", (path or "").lower())
+    return _VERSION_PARTS.sub("#", p)
+
+
 # ----------------------------------------------------------------- baseline
 def load_baseline(baseline_path=BASELINE_PATH, demo: bool = False) -> dict | None:
     """
@@ -262,14 +290,14 @@ def load_baseline(baseline_path=BASELINE_PATH, demo: bool = False) -> dict | Non
     services = data.get("services")
     if not isinstance(services, dict):
         return None
-    return {k.lower(): v for k, v in services.items()}
+    return {service_key(k): v for k, v in services.items()}
 
 
 def save_baseline(services: list[ServiceInfo], baseline_path=BASELINE_PATH, demo: bool = False):
     data = {
         "source": source_name(demo),
         "created": datetime.datetime.now().isoformat(timespec="seconds"),
-        "services": {s.name.lower(): {"path": s.path, "start_mode": s.start_mode, "account": s.account} for s in services},
+        "services": {service_key(s.name): {"path": s.path, "start_mode": s.start_mode, "account": s.account} for s in services},
     }
     os.makedirs(os.path.dirname(str(baseline_path)) or ".", exist_ok=True)
     tmp = f"{baseline_path}.tmp"
@@ -316,13 +344,18 @@ def audit_services(services: list[ServiceInfo], rules: dict, baseline: dict | No
                                f"{', '.join(bad)} can modify the service binary or its folder (privilege escalation)"))
 
         if baseline is not None:
-            known = baseline.get(svc.name.lower())
+            known = baseline.get(service_key(svc.name))
             if known is None:
                 findings.append(_f(svc, "newly_registered_service", "medium", "Service not present in baseline"))
             else:
                 if known.get("path") and known["path"].lower() != svc.path.lower():
-                    findings.append(_f(svc, "modified_service", "high",
-                                       f"Service binary path changed: {known['path']} -> {svc.path}"))
+                    if path_without_versions(known["path"]) == path_without_versions(svc.path):
+                        findings.append(_f(svc, "service_binary_updated", "low",
+                                           f"Binary moved to a new version folder (software update): "
+                                           f"{known['path']} -> {svc.path}. Run --update-baseline to accept."))
+                    else:
+                        findings.append(_f(svc, "modified_service", "high",
+                                           f"Service binary path changed: {known['path']} -> {svc.path}"))
                 if known.get("account") and known["account"].lower() != svc.account.lower():
                     findings.append(_f(svc, "modified_service", "high",
                                        f"Service account changed: {known['account']} -> {svc.account}"))

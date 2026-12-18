@@ -273,6 +273,42 @@ class TestServiceAudit(unittest.TestCase):
         f = sa.audit_services([bits, other], RULES, base)
         self.assertEqual([(x["service_name"], x["type"]) for x in f], [("Foo", "service_start_mode_changed")])
 
+    def test_per_user_service_suffix_ignored(self):
+        self.assertEqual(sa.service_key("CDPUserSvc_3c7a2"), "cdpusersvc")
+        self.assertEqual(sa.service_key("WpnUserService_5f2a1b"), "wpnuserservice")
+        self.assertEqual(sa.service_key("Spooler"), "spooler")
+        old = sa.ServiceInfo("CDPUserSvc_3c7a2", "CDP", r"C:\Windows\system32\svchost.exe -k UnistackSvcGroup", "Auto", "Running", "")
+        sa.save_baseline([old], self.bl, demo=True)
+        new = sa.ServiceInfo("CDPUserSvc_9e1f0", "CDP", old.path, "Auto", "Running", "")
+        self.assertEqual(sa.audit_services([new], RULES, sa.load_baseline(self.bl, demo=True)), [])
+
+    def test_version_folder_update_is_low(self):
+        cases = [
+            (r"C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.24090.11-0\MsMpEng.exe",
+             r"C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.25010.7-0\MsMpEng.exe"),
+            (r"C:\Program Files\Microsoft OneDrive\25.040.0302.0001\FileSyncHelper.exe",
+             r"C:\Program Files\Microsoft OneDrive\25.226.1130.0002\FileSyncHelper.exe"),
+            (r'"C:\Program Files\BraveSoftware\Brave-Browser\Application\131.1.73.97\elevation_service.exe"',
+             r'"C:\Program Files\BraveSoftware\Brave-Browser\Application\143.1.85.111\elevation_service.exe"'),
+            (r'"C:\Program Files\WindowsApps\Microsoft.GamingServices_32.105.5001.0_x64__8wekyb3d8bbwe\GamingServices.exe"',
+             r'"C:\Program Files\WindowsApps\Microsoft.GamingServices_32.106.6001.0_x64__8wekyb3d8bbwe\GamingServices.exe"'),
+            (r"C:\Windows\System32\DriverStore\FileRepository\u0405487.inf_amd64_0f1c2b3a4d5e6f70\B405297\atiesrxx.exe",
+             r"C:\Windows\System32\DriverStore\FileRepository\u0412345.inf_amd64_9a8b7c6d5e4f3a21\B412001\atiesrxx.exe"),
+            # real AMD driver update seen on a test machine (id starting with digits)
+            (r"C:\WINDOWS\System32\DriverStore\FileRepository\u0206168.inf_amd64_1fdbc918cb04eef5\B026806\atiesrxx.exe",
+             r"C:\WINDOWS\System32\DriverStore\FileRepository\u0206916.inf_amd64_723918264eea21ee\B026907\atiesrxx.exe"),
+        ]
+        for old, new in cases:
+            base = {"svc": {"path": old, "start_mode": "Auto", "account": "LocalSystem"}}
+            f = sa.audit_services([sa.ServiceInfo("Svc", "Svc", new, "Auto", "Running", "LocalSystem")], RULES, base)
+            changes = [(x["type"], x["severity"]) for x in f if x["type"] != "unquoted_service_path"]
+            self.assertEqual(changes, [("service_binary_updated", "low")], new)
+        # a real hijack (different folder) is still HIGH
+        base = {"svc": {"path": cases[1][0], "start_mode": "Auto", "account": "LocalSystem"}}
+        f = sa.audit_services([sa.ServiceInfo("Svc", "Svc", r"C:\Users\Public\FileSyncHelper.exe", "Auto",
+                                              "Running", "LocalSystem")], RULES, base)
+        self.assertIn(("modified_service", "high"), [(x["type"], x["severity"]) for x in f])
+
     def test_baseline_roundtrip_and_no_findings(self):
         svcs = sa.demo_services()[:2]
         sa.save_baseline(svcs, self.bl, demo=True)
@@ -389,6 +425,8 @@ class TestAlertEngine(unittest.TestCase):
         self.assertEqual(r["score"], 60)
         self.assertEqual(r["level"], "elevated")
         r = score_overall_risk(mediums + [{"type": "h", "severity": "high", "reason": "r"}], RULES)
+        self.assertEqual(r["level"], "high")          # no critical finding -> at most HIGH
+        r = score_overall_risk(mediums + [{"type": "c", "severity": "critical", "reason": "r"}], RULES)
         self.assertEqual(r["level"], "critical")
 
     def test_floor_and_clean(self):
